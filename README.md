@@ -68,7 +68,7 @@ When comparing, metrics with names like loss, error or mse count as lower-is-bet
 You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/<your-username>/kagglediff.git
+git clone https://github.com/authorshade/kagglediff.git
 cd kagglediff
 uv sync
 uv run kaggle auth login
