@@ -1,0 +1,32 @@
+0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.
+model_A_sigmoid_seed42: 45,676,595 eğitilebilir parametre, cihaz = cuda
+[ep 00 it 0000/664] loss 4.2434 mask 1.1632 lr 2.50e-05
+[ep 00 it 0050/664] loss 1.6385 mask 0.4573 lr 5.24e-04
+[ep 00 it 0100/664] loss 1.1010 mask 0.3360 lr 1.02e-03
+epoch 00 | train 1.3609 (mask 0.3099) | val 1.0153 (mask 0.2249) | 5.0 dk
+[ep 01 it 0000/664] loss 0.8689 mask 0.1869 lr 5.00e-03
+epoch 01 | train 1.0296 (mask 0.2251) | val 0.9558 (mask 0.2185) | 5.1 dk
+epoch 02 | train 0.9862 (mask 0.2207) | val 0.9477 (mask 0.2155) | 5.2 dk
+DONE (t=1.52s)
+creating index...
+index created!
+Running per image evaluation...
+Evaluate annotation type *segm*
+DONE (t=56.88s).
+Accumulating evaluation results...
+DONE (t=2.77s).
+ Average Precision  (AP) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = 0.354
+ Average Precision  (AP) @[ IoU=0.50      | area=   all | maxDets=300 ] = 0.585
+ Average Precision  (AP) @[ IoU=0.75      | area=   all | maxDets=300 ] = 0.387
+ Average Precision  (AP) @[ IoU=0.50:0.95 | area= small | maxDets=300 ] = 0.348
+ Average Precision  (AP) @[ IoU=0.50:0.95 | area=medium | maxDets=300 ] = 0.513
+ Average Precision  (AP) @[ IoU=0.50:0.95 | area= large | maxDets=300 ] = -1.000
+ Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=  1 ] = 0.046
+ Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=100 ] = 0.551
+ Average Recall     (AR) @[ IoU=0.50:0.95 | area=   all | maxDets=300 ] = 0.557
+ Average Recall     (AR) @[ IoU=0.50:0.95 | area= small | maxDets=300 ] = 0.552
+ Average Recall     (AR) @[ IoU=0.50:0.95 | area=medium | maxDets=300 ] = 0.699
+ Average Recall     (AR) @[ IoU=0.50:0.95 | area= large | maxDets=300 ] = -1.000
+model_A_sigmoid_seed42 {'AP': 0.3536, 'AP50': 0.5855, 'AP75': 0.3867, 'bPQ': 0.6353, 'mPQ': 0.3905}
+/kaggle/working/src/engine.py:108: UserWarning: Detected call of `lr_scheduler.step()` before `optimizer.step()`. In PyTorch 1.1.0 and later, you should call them in the opposite order: `optimizer.step()` before `lr_scheduler.step()`.  Failure to do this will result in PyTorch skipping the first value of the learning rate schedule. See more details at https://pytorch.org/docs/stable/optim.html#how-to-adjust-learning-rate
+[NbConvertApp] Writing 257526 bytes to __notebook__.ipynb

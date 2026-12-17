@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local run store and credentials
+*.db
+.kaggle/
+kaggle.json
+access_token
+.env
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
