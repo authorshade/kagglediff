@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from kagglediff.parsing import (
     extract_errors,
     extract_metrics,
@@ -145,3 +147,56 @@ def test_real_pannuke_log_excerpt():
     assert by_name["segm/AP"].value == 0.354
     assert by_name["mPQ"].value == 0.3905
     assert [p.step for p in points if p.name == "val"] == [0, 1, 2]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Ultralytics YOLOv8.0.72 torch-1.13.0 CUDA:0 (Tesla T4, 15110MiB)",
+        "working on cuda:0",
+        "E external/local_xla/xla/stream_executor/cuda/cuda_fft.cc:485] Unable to register cuFFT factory",
+        "Unsloth 2024.10.7 patched 32 layers with 32 QKV layers, 32 O layers and 32 MLP layers.",
+        "GPU = Tesla T4. Max memory = 14.741 GB.",
+        "Num GPUs = 1 | Num Epochs = 1",
+        "2019-06-16 02:14:55.138271: I tensorflow/core/platform/cpu.cc:94] CPU Frequency: 2200000000 Hz",
+        "name: Tesla P100-PCIE-16GB major: 6 minor: 0 memoryClockRate(GHz): 1.3285",
+        "---> 14 lr = 0.01",
+    ],
+)
+def test_lines_from_public_notebooks_without_metrics(line):
+    assert extract_metrics([line]) == []
+
+
+def test_boosting_rounds_are_used_as_steps():
+    points = extract_metrics(
+        ["[0]\tvalidation_0-auc:0.65144", "[100]\tvalidation_0-auc:0.72648", "AUC: 0.73"]
+    )
+    assert [(p.name, p.value, p.step) for p in points] == [
+        ("validation_0-auc", 0.65144, 0),
+        ("validation_0-auc", 0.72648, 100),
+        ("AUC", 0.73, 0),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("Train Loss: 0.51 | Valid Loss: 0.62", {"Train_Loss": 0.51, "Valid_Loss": 0.62}),
+        ("Epoch 1 train loss 0.5 val loss 0.6", {"train_loss": 0.5, "val_loss": 0.6}),
+        ("Training loss: 0.4, Validation accuracy: 0.8", {"Training_loss": 0.4, "Validation_accuracy": 0.8}),
+        ("[50]\ttrain's auc: 0.99\tvalid_1's auc: 0.95", {"train_auc": 0.99, "valid_1_auc": 0.95}),
+    ],
+)
+def test_train_and_validation_values_are_kept_apart(line, expected):
+    assert {p.name: p.value for p in extract_metrics([line])} == expected
+
+
+def test_code_in_tracebacks_is_not_read():
+    lines = [
+        "Traceback (most recent call last):",
+        '  File "train.py", line 3, in <module>',
+        "    fit(lr=0.1, timeout=60)",
+        "ValueError: bad input",
+        "loss: 0.5",
+    ]
+    assert [p.name for p in extract_metrics(lines)] == ["loss"]

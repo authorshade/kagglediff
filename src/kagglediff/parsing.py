@@ -10,14 +10,19 @@ from dataclasses import dataclass, field
 
 _NUMBER = r"-?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?"
 # Skip numbers followed by a unit (1.5s), a range (0.50:0.95), a fraction (50/664),
-# a percent sign or a thousands separator (45,676,595).
-_VALUE_END = r"(?![\w.:/%]|,\d)"
+# a percent sign, a thousands separator (45,676,595) or a memory size (14.7 GB).
+_VALUE_END = r"(?![\w.:/%]|,\d|\s?[KMGT]i?B\b)"
 _KEY = r"[A-Za-z][A-Za-z0-9_./-]{0,63}"
 
 _SEPARATED_PAIR_RE = re.compile(rf"(?<![\w./-])({_KEY})\s*[:=]\s*({_NUMBER}){_VALUE_END}")
 _SPACED_PAIR_RE = re.compile(rf"(?<![\w./-])({_KEY})[ \t]+({_NUMBER}){_VALUE_END}")
 # "train 1.36 (mask 0.31)" -> "train 1.36 train_mask 0.31"
 _NESTED_PAIR_RE = re.compile(rf"({_KEY})(\s*[:=]?\s*{_NUMBER})\s*\(\s*({_KEY})\s*[:=]?\s*({_NUMBER})\s*\)")
+# "Valid Loss: 0.6" -> "Valid_Loss: 0.6" and "valid_1's auc: 0.9" -> "valid_1_auc: 0.9",
+# otherwise the train and validation values on a line would share a name.
+_SPLIT_NAME_RE = re.compile(
+    rf"\b((?:train|val|test)\w*)(?:'s)?[ \t]+([A-Za-z]\w*)(?=\s*[:=]?\s*{_NUMBER})", re.IGNORECASE
+)
 _DICT_RE = re.compile(r"(\{.*\})\s*$")
 _EPOCH_HEADER_RE = re.compile(r"^\s*epoch\s+(\d+)\s*(?:/\s*\d+)?\s*$", re.IGNORECASE)
 _COCO_TYPE_RE = re.compile(r"Evaluate annotation type \*(\w+)\*")
@@ -25,11 +30,24 @@ _COCO_RE = re.compile(
     r"Average (Precision|Recall)\s+\((?:AP|AR)\)\s+@\[\s*IoU=([\d.:]+)\s*\|\s*area=\s*(\w+)\s*\|"
     rf"\s*maxDets=\s*(\d+)\s*\]\s*=\s*({_NUMBER})"
 )
-_NOISE_RE = re.compile(r"warning|deprecat|^\s*\d+\.\d+s - |^\s*\[NbConvertApp\]", re.IGNORECASE)
+_NOISE_RE = re.compile(
+    r"warning|deprecat|^\s*\d+\.\d+s - |^\s*\[NbConvertApp\]"
+    r"|^\d{4}-\d\d-\d\d [\d:.]+: [IWEF] |memoryClockRate"  # TensorFlow start-up messages
+    r"|^\s*-+> \d+ ",  # source line in an IPython traceback
+    re.IGNORECASE,
+)
 _ENV_VAR_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$")
 
 _STEP_KEYS = ("epoch", "ep", "step", "iter", "iteration", "global_step")
-_IGNORED_KEYS = {"http", "https", "line", "pid", "port", "seed", "version", "id", "t"}
+_IGNORED_KEYS = {
+    "http", "https", "line", "pid", "port", "seed", "version", "id", "t",
+    "cuda", "gpu", "gpus", "device", "epochs", "steps",
+    "and", "or", "with", "of", "in", "to", "for", "from", "at", "on", "by", "is",
+}  # fmt: skip
+# Source locations such as cuda_fft.cc:485
+_SOURCE_FILE_RE = re.compile(r"\.(?:py|cc|cpp|cu|c|h|hpp)$")
+# XGBoost and CatBoost style lines: "[100]  validation_0-auc:0.72"
+_BRACKET_STEP_RE = re.compile(r"^\s*\[(\d+)\]\s")
 # "name value" pairs only count when a line has at least two of them,
 # so a line like "Writing 257526 bytes" is not read as a metric.
 _MIN_SPACED_PAIRS = 2
@@ -93,7 +111,15 @@ def extract_metrics(lines: list[str]) -> list[MetricPoint]:
     points: list[MetricPoint] = []
     current_step = 0
     coco_type = "coco"
+    in_traceback = False
     for line in lines:
+        if line.startswith("Traceback (most recent call last)"):
+            in_traceback = True
+            continue
+        if in_traceback and line.startswith((" ", "\t")):
+            continue
+        in_traceback = False
+
         header = _EPOCH_HEADER_RE.match(line)
         if header:
             current_step = int(header.group(1))
@@ -120,7 +146,9 @@ def extract_metrics(lines: list[str]) -> list[MetricPoint]:
         step_key = next((k for k in pairs if k.lower() in _STEP_KEYS), None)
         if step_key is not None:
             current_step = int(pairs.pop(step_key))
-        points.extend(MetricPoint(name, value, current_step) for name, value in pairs.items())
+        bracket_step = _BRACKET_STEP_RE.match(line)
+        step = int(bracket_step.group(1)) if bracket_step else current_step
+        points.extend(MetricPoint(name, value, step) for name, value in pairs.items())
     return points
 
 
@@ -187,6 +215,7 @@ def metrics_from_json(payload: str) -> list[MetricPoint]:
 
 def _parse_pairs(line: str) -> dict[str, float]:
     line = _NESTED_PAIR_RE.sub(lambda m: f"{m[1]}{m[2]} {m[1]}_{m[3]} {m[4]}", line)
+    line = _SPLIT_NAME_RE.sub(r"\1_\2", line)
     pairs: dict[str, float] = {}
     _collect(_SEPARATED_PAIR_RE.findall(line), pairs)
 
@@ -214,7 +243,7 @@ def _parse_dict(line: str) -> dict[str, float]:
 def _collect(found: list[tuple[str, str]], into: dict[str, float]) -> None:
     for name, raw_value in found:
         key = name.strip("./-")
-        if not key or key.lower() in _IGNORED_KEYS or _ENV_VAR_RE.match(key):
+        if not key or key.lower() in _IGNORED_KEYS or _ENV_VAR_RE.match(key) or _SOURCE_FILE_RE.search(key):
             continue
         value = float(raw_value)
         if math.isfinite(value):

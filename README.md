@@ -61,6 +61,8 @@ epoch=3 train/loss=0.214 val/dice=0.781
 [ep 03 it 0050/664] loss 0.8540 mask 0.2018 lr 5.00e-03
 epoch 03 | train 0.98 (mask 0.22) | val 0.94 (mask 0.21)
 seed42 {'AP': 0.3536, 'AP50': 0.5855, 'mPQ': 0.3905}
+Train Loss: 0.51 | Valid Loss: 0.62
+[100]  train's auc: 0.991  valid's auc: 0.945
 ```
 
 pycocotools summaries work too, and are saved as `segm/AP`, `segm/AP50`, `bbox/AR@100` and so on.
@@ -125,6 +127,7 @@ The tests use a fake Kaggle client, so they run without an account or network ac
 ## Limitations
 
 - Only saved notebook versions can be synced, not interactive sessions.
+- Some versions have no printed output in their Kaggle log, usually because they were saved without running. No metrics can be read from those.
 - The server only reads from Kaggle. It never runs or changes notebooks.
 
 ## License
