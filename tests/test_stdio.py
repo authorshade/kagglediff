@@ -22,7 +22,7 @@ async def test_stdio_server_starts_and_reports_missing_credentials(tmp_path):
 
     async with Client(params) as client:
         tools = await client.list_tools()
-        assert len(tools.tools) == 8
+        assert len(tools.tools) == 9
 
         result = await client.call_tool("list_notebooks", {})
         assert result.is_error

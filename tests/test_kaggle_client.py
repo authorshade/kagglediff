@@ -1,6 +1,8 @@
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
+from requests import HTTPError
 
 from kagglediff.kaggle_client import NotebookInfo, OfficialKaggleClient
 
@@ -45,3 +47,32 @@ def test_package_output_does_not_reach_stdout(client, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.count("Warning") == 4
+
+
+@pytest.mark.parametrize("source", ["x = 1", ""])
+def test_source_requests_the_given_version(client, source):
+    requests = []
+
+    def get_kernel(request):
+        requests.append(request)
+        return SimpleNamespace(blob=SimpleNamespace(source=source))
+
+    kernels = SimpleNamespace(kernels_api_client=SimpleNamespace(get_kernel=get_kernel))
+    client._api.build_kaggle_client = lambda: nullcontext(SimpleNamespace(kernels=kernels))
+
+    if source:
+        assert client.source("me/nb", 3) == source
+    else:
+        with pytest.raises(LookupError, match="version 3"):
+            client.source("me/nb", 3)
+    assert (requests[0].user_name, requests[0].kernel_slug, requests[0].version_label) == ("me", "nb", "v3")
+
+
+def test_missing_version_gives_a_readable_error(client):
+    def get_kernel(request):
+        raise HTTPError("404 Client Error", response=SimpleNamespace(status_code=404))
+
+    kernels = SimpleNamespace(kernels_api_client=SimpleNamespace(get_kernel=get_kernel))
+    client._api.build_kaggle_client = lambda: nullcontext(SimpleNamespace(kernels=kernels))
+    with pytest.raises(LookupError, match="Version 99 of 'me/nb' was not found"):
+        client.source("me/nb", 99)

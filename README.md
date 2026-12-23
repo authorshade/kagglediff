@@ -30,6 +30,13 @@ All of these come from the training logs, the notebooks themselves needed no cha
 
 With `use="mean"` the result also has a `significant` field, which tells whether the difference is larger than the variation between seeds (Welch's t-test, 95%). It needs at least three seeds per run, otherwise it is `null`.
 
+`diff_code` shows what changed in the code. For the same two notebooks it is a single line:
+
+```diff
+-MASK_LOSS = "sigmoid"
++MASK_LOSS = "softmax"
+```
+
 ## Tools
 
 - `list_notebooks`: your notebooks, most recently run first
@@ -38,6 +45,7 @@ With `use="mean"` the result also has a `significant` field, which tells whether
 - `list_runs`: runs that have already been synced
 - `run_metrics`: final, best and mean value of each metric
 - `compare_runs`: compares two versions, or two different notebooks, metric by metric
+- `diff_code`: shows which code lines changed between two versions or notebooks
 - `run_errors`: tracebacks and error lines from a run
 - `read_log`: the end of a run's log, optionally filtered by text
 

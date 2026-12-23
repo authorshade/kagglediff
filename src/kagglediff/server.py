@@ -17,6 +17,7 @@ from . import __version__
 from .compare import compare, summarise
 from .kaggle_client import KaggleClient, KaggleClientError, OfficialKaggleClient
 from .parsing import extract_errors, metrics_from_json, parse_log, split_log
+from .source import diff_source
 from .store import RunStore
 
 _READ_ONLY_LOCAL = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -196,6 +197,40 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
             "compared_on": use,
             "summary": counts,
             "metrics": [d.to_dict() for d in diffs],
+        }
+
+    @server.tool(annotations=_READ_ONLY_REMOTE)
+    @user_errors
+    def diff_code(
+        notebook: str,
+        version_a: int | None = None,
+        version_b: int | None = None,
+        other_notebook: str | None = None,
+        max_lines: int = 200,
+    ) -> dict:
+        """Show which code lines changed between two versions of a notebook.
+
+        Without version numbers, the latest version is compared with the one before it.
+        Use other_notebook to compare with a different notebook.
+        Only code cells are compared. The runs do not have to be synced first.
+        """
+        ref_a = normalise_ref(notebook)
+        ref_b = normalise_ref(other_notebook) if other_notebook else ref_a
+        version_b = version_b or kaggle.current_version(ref_b)
+        if version_a is None:
+            version_a = version_b - 1 if ref_a == ref_b else kaggle.current_version(ref_a)
+        if version_a < 1:
+            raise LookupError(f"'{ref_a}' has no version before {version_b} to compare with.")
+
+        diff = diff_source(kaggle.source(ref_a, version_a), kaggle.source(ref_b, version_b))
+        max_lines = max(1, min(max_lines, 2000))
+        return {
+            "a": {"notebook": ref_a, "version": version_a},
+            "b": {"notebook": ref_b, "version": version_b},
+            "added": diff.added,
+            "removed": diff.removed,
+            "truncated": len(diff.lines) > max_lines,
+            "diff": diff.lines[:max_lines],
         }
 
     @server.tool(annotations=_READ_ONLY_LOCAL)

@@ -25,6 +25,7 @@ class FakeKaggle:
     statuses: dict[tuple[str, int], RunStatus] = field(default_factory=dict)
     logs: dict[tuple[str, int], str] = field(default_factory=dict)
     outputs: dict[tuple[str, int, str], str] = field(default_factory=dict)
+    sources: dict[tuple[str, int], str] = field(default_factory=dict)
 
     def add_run(self, notebook: str, version: int, log: str, status: str = "complete", failure=None):
         self.versions[notebook] = max(version, self.versions.get(notebook, 0))
@@ -48,6 +49,9 @@ class FakeKaggle:
 
     def output_file(self, notebook, version, filename):
         return self.outputs.get((notebook, version, filename))
+
+    def source(self, notebook, version):
+        return self.sources[(notebook, version)]
 
 
 @pytest.fixture

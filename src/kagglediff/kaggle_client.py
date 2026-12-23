@@ -40,6 +40,7 @@ class KaggleClient(Protocol):
     def status(self, notebook: str, version: int) -> RunStatus: ...
     def log(self, notebook: str, version: int) -> str: ...
     def output_file(self, notebook: str, version: int, filename: str) -> str | None: ...
+    def source(self, notebook: str, version: int) -> str: ...
 
 
 @contextlib.contextmanager
@@ -84,20 +85,42 @@ class OfficialKaggleClient:
     @_stdout_to_stderr()
     def current_version(self, notebook: str) -> int:
         # kernels_list does not return the version number, so it is read from get_kernel.
-        from kagglesdk.kernels.types.kernels_api_service import ApiGetKernelRequest
-
-        owner, slug = _split_ref(notebook)
-        request = ApiGetKernelRequest()
-        request.user_name = owner
-        request.kernel_slug = slug
-        with self.api.build_kaggle_client() as kaggle:
-            response = kaggle.kernels.kernels_api_client.get_kernel(request)
+        response = self._get_kernel(notebook)
         version = getattr(response.metadata, "current_version_number", None) if response else None
         if not version:
             raise LookupError(
                 f"Could not determine the latest version of '{notebook}'. Pass the version number explicitly."
             )
         return int(version)
+
+    @_stdout_to_stderr()
+    def source(self, notebook: str, version: int) -> str:
+        response = self._get_kernel(notebook, version)
+        source = response.blob.source if response and response.blob else None
+        if not source:
+            raise LookupError(f"Kaggle returned no code for version {version} of '{notebook}'.")
+        return source
+
+    def _get_kernel(self, notebook: str, version: int | None = None) -> Any:
+        from kagglesdk.kernels.types.kernels_api_service import ApiGetKernelRequest
+        from requests import HTTPError
+
+        owner, slug = _split_ref(notebook)
+        request = ApiGetKernelRequest()
+        request.user_name = owner
+        request.kernel_slug = slug
+        if version is not None:
+            request.version_label = f"v{version}"
+        try:
+            with self.api.build_kaggle_client() as kaggle:
+                return kaggle.kernels.kernels_api_client.get_kernel(request)
+        except HTTPError as exc:
+            if exc.response is not None and exc.response.status_code in (403, 404):
+                which = f"Version {version} of '{notebook}'" if version is not None else f"'{notebook}'"
+                raise LookupError(
+                    f"{which} was not found on Kaggle, or you do not have access to it."
+                ) from exc
+            raise
 
     @_stdout_to_stderr()
     def status(self, notebook: str, version: int) -> RunStatus:

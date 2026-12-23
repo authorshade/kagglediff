@@ -80,6 +80,7 @@ async def test_tools_are_listed_and_annotated(server):
         "list_runs",
         "run_metrics",
         "compare_runs",
+        "diff_code",
         "run_errors",
         "read_log",
     }
@@ -155,3 +156,34 @@ async def test_list_notebooks_and_runs(server):
     await call(server, "sync_run", notebook=NB, version=2)
     runs = data(await call(server, "list_runs"))
     assert [(r["notebook"], r["version"]) for r in runs] == [(NB, 2)]
+
+
+async def test_diff_code_defaults_to_the_last_two_versions(server, fake_kaggle):
+    fake_kaggle.sources = {(NB, 2): "lr = 0.01\nepochs = 2", (NB, 3): "lr = 0.001\nepochs = 2"}
+    result = data(await call(server, "diff_code", notebook=NB))
+    assert (result["a"]["version"], result["b"]["version"]) == (2, 3)
+    assert (result["added"], result["removed"], result["truncated"]) == (1, 1, False)
+    assert "-lr = 0.01" in result["diff"]
+    assert "+lr = 0.001" in result["diff"]
+
+
+async def test_diff_code_with_other_notebook_uses_latest_versions(server, fake_kaggle):
+    fake_kaggle.versions["yasin/other"] = 1
+    fake_kaggle.sources = {(NB, 3): "a = 1", ("yasin/other", 1): "a = 1"}
+    result = data(await call(server, "diff_code", notebook=NB, other_notebook="yasin/other"))
+    assert (result["a"]["version"], result["b"]["version"]) == (3, 1)
+    assert result["diff"] == []
+
+
+async def test_diff_code_truncates_long_diffs(server, fake_kaggle):
+    fake_kaggle.sources = {(NB, 1): "", (NB, 2): "\n".join(f"x{i} = {i}" for i in range(50))}
+    result = data(await call(server, "diff_code", notebook=NB, version_b=2, max_lines=10))
+    assert result["truncated"]
+    assert len(result["diff"]) == 10
+    assert result["added"] == 50
+
+
+async def test_diff_code_needs_an_earlier_version(server):
+    result = await call(server, "diff_code", notebook=NB, version_b=1)
+    assert result.is_error
+    assert "no version before 1" in result.content[0].text
