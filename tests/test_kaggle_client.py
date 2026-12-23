@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from requests import HTTPError
 
-from kagglediff.kaggle_client import NotebookInfo, OfficialKaggleClient
+from kagglediff.kaggle_client import KaggleClientError, NotebookInfo, OfficialKaggleClient
 
 
 class NoisyApi:
@@ -68,11 +68,19 @@ def test_source_requests_the_given_version(client, source):
     assert (requests[0].user_name, requests[0].kernel_slug, requests[0].version_label) == ("me", "nb", "v3")
 
 
-def test_missing_version_gives_a_readable_error(client):
-    def get_kernel(request):
-        raise HTTPError("404 Client Error", response=SimpleNamespace(status_code=404))
+@pytest.mark.parametrize(
+    ("status", "error", "message"),
+    [
+        (404, LookupError, "could not find this notebook or version"),
+        (403, LookupError, "do not have access"),
+        (429, KaggleClientError, "limiting requests"),
+        (500, HTTPError, "Client Error"),
+    ],
+)
+def test_http_errors_are_readable(client, status, error, message):
+    def kernels_status(ref):
+        raise HTTPError("Client Error", response=SimpleNamespace(status_code=status))
 
-    kernels = SimpleNamespace(kernels_api_client=SimpleNamespace(get_kernel=get_kernel))
-    client._api.build_kaggle_client = lambda: nullcontext(SimpleNamespace(kernels=kernels))
-    with pytest.raises(LookupError, match="Version 99 of 'me/nb' was not found"):
-        client.source("me/nb", 99)
+    client._api.kernels_status = kernels_status
+    with pytest.raises(error, match=message):
+        client.status("me/nb", 99)

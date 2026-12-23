@@ -49,6 +49,23 @@ def _stdout_to_stderr() -> Iterator[None]:
         yield
 
 
+@contextlib.contextmanager
+def _api_call() -> Iterator[None]:
+    """Keep stdout clean and turn common HTTP errors into readable ones."""
+    try:
+        with _stdout_to_stderr():
+            yield
+    except OSError as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status == 429:
+            raise KaggleClientError("Kaggle is limiting requests. Wait a minute and try again.") from exc
+        if status in (403, 404):
+            raise LookupError(
+                "Kaggle could not find this notebook or version, or you do not have access to it."
+            ) from exc
+        raise
+
+
 class OfficialKaggleClient:
     """Kaggle client based on the kaggle package.
 
@@ -77,12 +94,12 @@ class OfficialKaggleClient:
             self._api = api
         return self._api
 
-    @_stdout_to_stderr()
+    @_api_call()
     def list_notebooks(self, search: str | None = None, limit: int = 20) -> list[NotebookInfo]:
         kernels = self.api.kernels_list(mine=True, search=search, page_size=limit, sort_by="dateRun") or []
         return [_to_info(k) for k in kernels if k is not None]
 
-    @_stdout_to_stderr()
+    @_api_call()
     def current_version(self, notebook: str) -> int:
         # kernels_list does not return the version number, so it is read from get_kernel.
         response = self._get_kernel(notebook)
@@ -93,7 +110,7 @@ class OfficialKaggleClient:
             )
         return int(version)
 
-    @_stdout_to_stderr()
+    @_api_call()
     def source(self, notebook: str, version: int) -> str:
         response = self._get_kernel(notebook, version)
         source = response.blob.source if response and response.blob else None
@@ -103,7 +120,6 @@ class OfficialKaggleClient:
 
     def _get_kernel(self, notebook: str, version: int | None = None) -> Any:
         from kagglesdk.kernels.types.kernels_api_service import ApiGetKernelRequest
-        from requests import HTTPError
 
         owner, slug = _split_ref(notebook)
         request = ApiGetKernelRequest()
@@ -111,28 +127,20 @@ class OfficialKaggleClient:
         request.kernel_slug = slug
         if version is not None:
             request.version_label = f"v{version}"
-        try:
-            with self.api.build_kaggle_client() as kaggle:
-                return kaggle.kernels.kernels_api_client.get_kernel(request)
-        except HTTPError as exc:
-            if exc.response is not None and exc.response.status_code in (403, 404):
-                which = f"Version {version} of '{notebook}'" if version is not None else f"'{notebook}'"
-                raise LookupError(
-                    f"{which} was not found on Kaggle, or you do not have access to it."
-                ) from exc
-            raise
+        with self.api.build_kaggle_client() as kaggle:
+            return kaggle.kernels.kernels_api_client.get_kernel(request)
 
-    @_stdout_to_stderr()
+    @_api_call()
     def status(self, notebook: str, version: int) -> RunStatus:
         response = self.api.kernels_status(f"{notebook}/{version}")
         status = getattr(response.status, "name", str(response.status)).lower()
         return RunStatus(status=status, failure_message=response.failure_message or None)
 
-    @_stdout_to_stderr()
+    @_api_call()
     def log(self, notebook: str, version: int) -> str:
         return self.api.kernels_logs(f"{notebook}/{version}") or ""
 
-    @_stdout_to_stderr()
+    @_api_call()
     def output_file(self, notebook: str, version: int, filename: str) -> str | None:
         with tempfile.TemporaryDirectory() as tmp:
             pattern = rf"(^|/){re.escape(filename)}$"
