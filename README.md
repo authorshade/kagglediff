@@ -6,6 +6,8 @@ kagglediff is an [MCP](https://modelcontextprotocol.io) server. It downloads the
 
 I wrote it while comparing sigmoid and softmax mask heads for Mask R-CNN on the PanNuke dataset. Each notebook trained three seeds, and opening logs one by one to compare versions got tedious quickly.
 
+![Comparing two notebooks from Claude Desktop](docs/demo.gif)
+
 ## Example
 
 Comparing the two PanNuke notebooks, averaged over three seeds:
