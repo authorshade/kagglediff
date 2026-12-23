@@ -1,6 +1,6 @@
 [project]
 name = "kagglediff"
-version = "0.1.0"
+dynamic = ["version"]
 description = "MCP server that turns Kaggle notebook versions into comparable experiment runs"
 readme = "README.md"
 license = "MIT"
@@ -39,6 +39,9 @@ dev = [
 [build-system]
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/kagglediff/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kagglediff"]
