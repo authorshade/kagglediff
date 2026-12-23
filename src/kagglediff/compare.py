@@ -74,10 +74,10 @@ def direction_from_name(name: str) -> Direction | None:
 
 
 def is_loss(summary: MetricSummary) -> bool:
-    """Tell whether a metric looks like a training loss.
+    """Check whether a metric is a training loss.
 
-    Names such as "val" or "mask" say nothing, so those count as losses if
-    they went down during training. Errors like RMSE are not losses.
+    "val" or "mask" can also be a loss, so unknown names count as one if
+    they went down during training. RMSE and similar errors do not count.
     """
     if "loss" in summary.name.lower():
         return True
