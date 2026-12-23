@@ -6,6 +6,7 @@ import contextlib
 import re
 import sys
 import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -41,10 +42,16 @@ class KaggleClient(Protocol):
     def output_file(self, notebook: str, version: int, filename: str) -> str | None: ...
 
 
+@contextlib.contextmanager
+def _stdout_to_stderr() -> Iterator[None]:
+    with contextlib.redirect_stdout(sys.stderr):
+        yield
+
+
 class OfficialKaggleClient:
     """Kaggle client based on the kaggle package.
 
-    The package prints a login message to stdout when no credentials are found.
+    The package prints login messages and version warnings to stdout.
     stdout is used by the MCP connection, so that output is sent to stderr.
     """
 
@@ -54,7 +61,7 @@ class OfficialKaggleClient:
     @property
     def api(self) -> Any:
         if self._api is None:
-            with contextlib.redirect_stdout(sys.stderr):
+            with _stdout_to_stderr():
                 try:
                     from kaggle.api.kaggle_api_extended import KaggleApi
 
@@ -69,10 +76,12 @@ class OfficialKaggleClient:
             self._api = api
         return self._api
 
+    @_stdout_to_stderr()
     def list_notebooks(self, search: str | None = None, limit: int = 20) -> list[NotebookInfo]:
         kernels = self.api.kernels_list(mine=True, search=search, page_size=limit, sort_by="dateRun") or []
         return [_to_info(k) for k in kernels if k is not None]
 
+    @_stdout_to_stderr()
     def current_version(self, notebook: str) -> int:
         # kernels_list does not return the version number, so it is read from get_kernel.
         from kagglesdk.kernels.types.kernels_api_service import ApiGetKernelRequest
@@ -90,14 +99,17 @@ class OfficialKaggleClient:
             )
         return int(version)
 
+    @_stdout_to_stderr()
     def status(self, notebook: str, version: int) -> RunStatus:
         response = self.api.kernels_status(f"{notebook}/{version}")
         status = getattr(response.status, "name", str(response.status)).lower()
         return RunStatus(status=status, failure_message=response.failure_message or None)
 
+    @_stdout_to_stderr()
     def log(self, notebook: str, version: int) -> str:
         return self.api.kernels_logs(f"{notebook}/{version}") or ""
 
+    @_stdout_to_stderr()
     def output_file(self, notebook: str, version: int, filename: str) -> str | None:
         with tempfile.TemporaryDirectory() as tmp:
             pattern = rf"(^|/){re.escape(filename)}$"
@@ -127,6 +139,4 @@ def _to_info(kernel: Any) -> NotebookInfo:
         last_run=last_run.isoformat()
         if hasattr(last_run, "isoformat")
         else (str(last_run) if last_run else None),
-        gpu=bool(getattr(kernel, "enable_gpu", False)),
-        private=bool(getattr(kernel, "is_private", False)),
     )
