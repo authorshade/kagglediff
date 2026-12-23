@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 - 2026-12-23
+
+- Added a changelog, linked from the PyPI page
+
 ## 0.2.1 - 2026-12-23
 
 - Train and validation values on the same line are now kept apart ("Train Loss: 0.51 | Valid Loss: 0.62", LightGBM logs)
