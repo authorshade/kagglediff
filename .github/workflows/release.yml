@@ -16,10 +16,14 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Check that the tag matches the package version
         run: test "$GITHUB_REF_NAME" = "v$(uv run python -c 'import kagglediff; print(kagglediff.__version__)')"
+      - name: Read the release notes from the changelog
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
+          grep -q '^- ' notes.md
       - run: uv run pytest -q
       - run: uv build
       - run: uv publish
       - name: Create the GitHub release
-        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

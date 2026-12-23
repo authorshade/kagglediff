@@ -25,6 +25,7 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/authorshade/kagglediff"
 Issues = "https://github.com/authorshade/kagglediff/issues"
+Changelog = "https://github.com/authorshade/kagglediff/blob/main/CHANGELOG.md"
 
 [project.scripts]
 kagglediff = "kagglediff.server:main"
