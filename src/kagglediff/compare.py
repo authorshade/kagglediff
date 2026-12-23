@@ -53,7 +53,7 @@ class MetricDiff:
     b: float | None
     delta: float | None
     change_pct: float | None
-    verdict: str  # improved | regressed | unchanged | info | only_in_a | only_in_b
+    verdict: str  # improved | regressed | unchanged | info | not_comparable | only_in_a | only_in_b
     significant: bool | None = None
 
     def to_dict(self) -> dict:
@@ -71,6 +71,17 @@ def direction_from_name(name: str) -> Direction | None:
     if any(token.startswith(h) or token.endswith(h) for token in tokens for h in _HIGHER_TOKENS):
         return "higher"
     return None
+
+
+def is_loss(summary: MetricSummary) -> bool:
+    """Tell whether a metric looks like a training loss.
+
+    Names such as "val" or "mask" say nothing, so those count as losses if
+    they went down during training. Errors like RMSE are not losses.
+    """
+    if "loss" in summary.name.lower():
+        return True
+    return direction_from_name(summary.name) is None and summary.direction == "lower"
 
 
 def direction_from_trend(history: list[MetricPoint]) -> Direction | None:
@@ -154,8 +165,12 @@ def compare(
     b: dict[str, MetricSummary],
     use: Aggregate = "final",
     tolerance: float = 1e-9,
+    same_notebook: bool = True,
 ) -> list[MetricDiff]:
-    """Compare each metric of run b with run a."""
+    """Compare each metric of run b with run a.
+
+    Different notebooks may use different loss functions, so their losses are not judged.
+    """
     if use not in ("final", "best", "mean"):
         raise ValueError("use must be 'final', 'best' or 'mean'")
 
@@ -174,13 +189,16 @@ def compare(
         direction = a[name].direction
         if direction == "info":
             verdict = "info"
+        elif not same_notebook and (is_loss(a[name]) or is_loss(b[name])):
+            verdict = "not_comparable"
         elif abs(delta) <= tolerance:
             verdict = "unchanged"
         elif (delta < 0) == (direction == "lower"):
             verdict = "improved"
         else:
             verdict = "regressed"
-        significant = is_significant(a[name], b[name]) if use == "mean" and verdict != "info" else None
+        judged = verdict not in ("info", "not_comparable")
+        significant = is_significant(a[name], b[name]) if use == "mean" and judged else None
         change = None if change is None else round(change, 2)
         diffs.append(MetricDiff(name, va, vb, round(delta, 6), change, verdict, significant))
     return diffs

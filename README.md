@@ -65,6 +65,8 @@ json.dump({"test_dice": 0.812, "val_loss": [0.61, 0.52, 0.47]}, open("metrics.js
 
 When comparing, metrics with names like loss, error or mse count as lower-is-better, and metrics like accuracy, AP, dice or PQ count as higher-is-better. For other names the direction is guessed from how the value changed during training. Learning rate and similar settings are shown but not judged.
 
+Losses are only judged between versions of the same notebook. Two notebooks may use different loss functions (binary cross-entropy and softmax cross-entropy, for example), so their losses are marked `not_comparable`.
+
 ## Installation
 
 You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).

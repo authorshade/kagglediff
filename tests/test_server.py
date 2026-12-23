@@ -112,6 +112,19 @@ async def test_compare_on_best_values(server):
     assert (dice["a"], dice["b"], dice["verdict"]) == (0.70, 0.68, "regressed")
 
 
+async def test_compare_with_other_notebook_does_not_judge_loss(server, fake_kaggle):
+    other = "yasin/other"
+    fake_kaggle.add_run(other, 1, kaggle_log("Epoch 1/1", "loss: 0.2 - val_dice: 0.75"))
+    await call(server, "sync_run", notebook=NB, version=1)
+    await call(server, "sync_run", notebook=other)
+    result = data(await call(server, "compare_runs", notebook=NB, other_notebook=other))
+    assert {m["name"]: m["verdict"] for m in result["metrics"]} == {
+        "loss": "not_comparable",
+        "val_dice": "improved",
+    }
+    assert result["summary"] == {"not_comparable": 1, "improved": 1}
+
+
 async def test_metrics_file_takes_precedence(server, fake_kaggle):
     fake_kaggle.outputs[(NB, 1, "metrics.json")] = '{"val_dice": 0.91, "test_dice": 0.88}'
     result = data(await call(server, "sync_run", notebook=NB, version=1))

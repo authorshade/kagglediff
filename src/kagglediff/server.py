@@ -164,7 +164,8 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
         """Compare two runs metric by metric.
 
         Without version numbers, the two latest synced versions are compared.
-        Use other_notebook to compare with a different notebook.
+        Use other_notebook to compare with a different notebook. Losses are then marked not_comparable,
+        because the notebooks may use different loss functions.
         use can be "final", "best" or "mean". For multi-seed notebooks, "mean" gives the seed average,
         and significant shows whether the difference is larger than the seed noise (Welch's t-test, 95%).
         It is null when there are fewer than three seeds.
@@ -184,6 +185,7 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
             summarise(runs.get_metrics(ref_a, version_a)),
             summarise(runs.get_metrics(ref_b, version_b)),
             use=use,
+            same_notebook=ref_a == ref_b,
         )
         counts: dict[str, int] = {}
         for d in diffs:

@@ -91,6 +91,20 @@ def test_compare_verdicts():
     assert verdicts == {"loss": "improved", "acc": "regressed", "old": "only_in_a", "new": "only_in_b"}
 
 
+def test_losses_of_different_notebooks_are_not_judged():
+    falling = [MetricPoint("val", v, s) for s, v in enumerate([1.0, 0.9, 0.8, 0.7, 0.65, 0.6])]
+    a = summarise(falling + points("mask_loss", 0.5) + points("rmse", 0.5) + points("AP", 0.3))
+    b = summarise(falling + points("mask_loss", 0.4) + points("rmse", 0.4) + points("AP", 0.4))
+    verdicts = {d.name: d.verdict for d in compare(a, b, same_notebook=False)}
+    assert verdicts == {
+        "val": "not_comparable",
+        "mask_loss": "not_comparable",
+        "rmse": "improved",
+        "AP": "improved",
+    }
+    assert {d.name: d.verdict for d in compare(a, b)}["mask_loss"] == "improved"
+
+
 def test_compare_reports_percentage_change():
     diff = compare(summarise(points("acc", 0.8)), summarise(points("acc", 0.88)))[0]
     assert diff.change_pct == pytest.approx(10.0)
