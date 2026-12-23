@@ -7,11 +7,12 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import asdict
-from typing import Literal, TypeVar
+from typing import Annotated, Literal, TypeVar
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from . import __version__
 from .compare import compare, summarise
@@ -22,9 +23,21 @@ from .store import RunStore
 
 _READ_ONLY_LOCAL = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 _READ_ONLY_REMOTE = ToolAnnotations(read_only_hint=True, open_world_hint=True)
+# Only the local database is written, nothing changes on Kaggle.
+_WRITES_LOCAL = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
+)
 _URL_RE = re.compile(r"kaggle\.com/(?:code|notebooks?)/([^/?#]+)/([^/?#]+)")
 
 F = TypeVar("F", bound=Callable)
+
+Notebook = Annotated[str, Field(description="Notebook as 'owner/notebook-slug' or a kaggle.com/code link.")]
+KaggleVersion = Annotated[
+    int | None, Field(description="Version number on Kaggle. Defaults to the latest version.")
+]
+SyncedVersion = Annotated[
+    int | None, Field(description="Version number of a synced run. Defaults to the latest synced version.")
+]
 
 
 def user_errors(func: F) -> F:
@@ -70,27 +83,47 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
 
     @server.tool(annotations=_READ_ONLY_REMOTE)
     @user_errors
-    def list_notebooks(search: str | None = None, limit: int = 20) -> list[dict]:
-        """List your own Kaggle notebooks, most recently run first."""
+    def list_notebooks(
+        search: Annotated[str | None, Field(description="Only list notebooks matching this text.")] = None,
+        limit: Annotated[int, Field(description="Maximum number of notebooks, from 1 to 100.")] = 20,
+    ) -> list[dict]:
+        """List your own Kaggle notebooks, most recently run first.
+
+        Use this to find the 'owner/notebook-slug' the other tools need. Returns the slug, title and
+        last run time of each notebook. For runs that are already downloaded, use list_runs.
+        """
         limit = max(1, min(limit, 100))
         return [asdict(n) for n in kaggle.list_notebooks(search=search, limit=limit)]
 
     @server.tool(annotations=_READ_ONLY_REMOTE)
     @user_errors
-    def run_status(notebook: str, version: int | None = None) -> dict:
-        """Show whether a notebook version is queued, running, complete or failed."""
+    def get_status(notebook: Notebook, version: KaggleVersion = None) -> dict:
+        """Check on Kaggle whether a notebook version is queued, running, complete or failed.
+
+        Use this before sync_run if the notebook may still be running. Returns the current status and,
+        for a failed run, Kaggle's failure message. For the traceback, use sync_run and then get_errors.
+        """
         ref = normalise_ref(notebook)
         version = version or kaggle.current_version(ref)
         status = kaggle.status(ref, version)
         return {"notebook": ref, "version": version, **asdict(status)}
 
-    @server.tool(annotations=_READ_ONLY_REMOTE)
+    @server.tool(annotations=_WRITES_LOCAL)
     @user_errors
-    def sync_run(notebook: str, version: int | None = None, metrics_file: str = "metrics.json") -> dict:
-        """Download a notebook version's log and save its metrics and errors.
+    def sync_run(
+        notebook: Notebook,
+        version: KaggleVersion = None,
+        metrics_file: Annotated[
+            str,
+            Field(description="Notebook output file with metrics. Its values replace those from the log."),
+        ] = "metrics.json",
+    ) -> dict:
+        """Download a notebook version's log and save its metrics and errors in the local database.
 
-        If the notebook writes a metrics.json file, its values are used instead of
-        the log values. Syncing the same version again replaces it.
+        get_metrics, compare_runs, get_errors and read_log only work on synced runs, so call this first.
+        Nothing changes on Kaggle. Syncing the same version again replaces the local copy.
+        Returns the run status, a summary of each metric and the number of errors found.
+        Needs a Kaggle login.
         """
         ref = normalise_ref(notebook)
         version = version or kaggle.current_version(ref)
@@ -127,17 +160,38 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
 
     @server.tool(annotations=_READ_ONLY_LOCAL)
     @user_errors
-    def list_runs(notebook: str | None = None) -> list[dict]:
-        """List the runs that have already been synced."""
+    def list_runs(
+        notebook: Annotated[
+            str | None,
+            Field(description="Only list runs of this notebook ('owner/notebook-slug' or a link)."),
+        ] = None,
+    ) -> list[dict]:
+        """List the runs saved in the local database by sync_run, newest version first.
+
+        Use this to see which versions can be compared. Returns the version, status and sync time of each run.
+        Does not contact Kaggle. To find notebooks on Kaggle, use list_notebooks.
+        """
         ref = normalise_ref(notebook) if notebook else None
         return [asdict(r) for r in runs.list_runs(ref)]
 
     @server.tool(annotations=_READ_ONLY_LOCAL)
     @user_errors
-    def run_metrics(
-        notebook: str, version: int | None = None, metric: str | None = None, history: bool = False
+    def get_metrics(
+        notebook: Notebook,
+        version: SyncedVersion = None,
+        metric: Annotated[
+            str | None, Field(description="Exact metric name, such as 'val_loss'. Defaults to all metrics.")
+        ] = None,
+        history: Annotated[
+            bool, Field(description="Also return every logged value with its epoch or step.")
+        ] = False,
     ) -> dict:
-        """Show the last, best and mean value of each metric. Set history to get every value."""
+        """Show the metrics of one synced run.
+
+        Returns the final, best and mean value of each metric, the step of the best value, the standard
+        deviation, the number of seeds and whether lower or higher is better.
+        To compare two runs, use compare_runs.
+        """
         ref, version = resolve_synced(notebook, version)
         points = runs.get_metrics(ref, version)
         if metric:
@@ -156,20 +210,35 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
     @server.tool(annotations=_READ_ONLY_LOCAL)
     @user_errors
     def compare_runs(
-        notebook: str,
-        version_a: int | None = None,
-        version_b: int | None = None,
-        use: Literal["final", "best", "mean"] = "final",
-        other_notebook: str | None = None,
+        notebook: Notebook,
+        version_a: Annotated[
+            int | None,
+            Field(description="Baseline version. If both versions are left out, the last two are compared."),
+        ] = None,
+        version_b: Annotated[
+            int | None,
+            Field(description="Synced version compared with the baseline. Defaults to the latest one."),
+        ] = None,
+        use: Annotated[
+            Literal["final", "best", "mean"],
+            Field(description="Value to compare: the last one, the best one, or the mean (seed average)."),
+        ] = "final",
+        other_notebook: Annotated[
+            str | None,
+            Field(
+                description="Compare with this notebook instead of another version of the same one. "
+                "Both versions then default to the latest synced one."
+            ),
+        ] = None,
     ) -> dict:
-        """Compare two runs metric by metric.
+        """Compare the metrics of two synced runs.
 
-        Without version numbers, the two latest synced versions are compared.
-        Use other_notebook to compare with a different notebook. Losses are then marked not_comparable,
-        because the notebooks may use different loss functions.
-        use can be "final", "best" or "mean". For multi-seed notebooks, "mean" gives the seed average,
-        and significant shows whether the difference is larger than the seed noise (Welch's t-test, 95%).
-        It is null when there are fewer than three seeds.
+        Returns both values, the change and a verdict for each metric: improved, regressed, unchanged,
+        info (no better or worse), not_comparable, only_in_a or only_in_b.
+        Losses of different notebooks are not_comparable, because the loss functions may differ.
+        With use="mean", significant shows whether the difference is larger than the seed noise
+        (Welch's t-test, 95%). It is null when there are fewer than three seeds.
+        To see what changed in the code, use diff_code.
         """
         ref_a = normalise_ref(notebook)
         ref_b = normalise_ref(other_notebook) if other_notebook else ref_a
@@ -202,17 +271,27 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
     @server.tool(annotations=_READ_ONLY_REMOTE)
     @user_errors
     def diff_code(
-        notebook: str,
-        version_a: int | None = None,
-        version_b: int | None = None,
-        other_notebook: str | None = None,
-        max_lines: int = 200,
+        notebook: Notebook,
+        version_a: Annotated[
+            int | None, Field(description="Old version. Defaults to the one before version_b.")
+        ] = None,
+        version_b: Annotated[
+            int | None, Field(description="New version. Defaults to the latest version on Kaggle.")
+        ] = None,
+        other_notebook: Annotated[
+            str | None,
+            Field(
+                description="Take version_b from this notebook instead. "
+                "Both versions then default to the latest one."
+            ),
+        ] = None,
+        max_lines: Annotated[int, Field(description="Cut the diff after this many lines, up to 2000.")] = 200,
     ) -> dict:
-        """Show which code lines changed between two versions of a notebook.
+        """Show which code lines changed between two notebook versions.
 
-        Without version numbers, the latest version is compared with the one before it.
-        Use other_notebook to compare with a different notebook.
-        Only code cells are compared. The runs do not have to be synced first.
+        Use this next to compare_runs to see what may have caused a change in the metrics.
+        The code is read from Kaggle, so the runs do not have to be synced. Only code cells are compared.
+        Returns a unified diff with the number of added and removed lines.
         """
         ref_a = normalise_ref(notebook)
         ref_b = normalise_ref(other_notebook) if other_notebook else ref_a
@@ -235,8 +314,12 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
 
     @server.tool(annotations=_READ_ONLY_LOCAL)
     @user_errors
-    def run_errors(notebook: str, version: int | None = None) -> dict:
-        """Show tracebacks and error lines from a synced run."""
+    def get_errors(notebook: Notebook, version: SyncedVersion = None) -> dict:
+        """Show the tracebacks and error lines of one synced run.
+
+        Use this to find out why a run failed. Returns Kaggle's failure message and the errors found in
+        the log, or an empty list if there are none. For the lines around an error, use read_log.
+        """
         ref, version = resolve_synced(notebook, version)
         run = runs.get_run(ref, version)
         errors = extract_errors(split_log(runs.get_log(ref, version) or ""))
@@ -251,9 +334,18 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
     @server.tool(annotations=_READ_ONLY_LOCAL)
     @user_errors
     def read_log(
-        notebook: str, version: int | None = None, tail: int = 100, contains: str | None = None
+        notebook: Notebook,
+        version: SyncedVersion = None,
+        tail: Annotated[int, Field(description="Number of lines to return from the end, up to 2000.")] = 100,
+        contains: Annotated[
+            str | None, Field(description="Only return lines containing this text. Case is ignored.")
+        ] = None,
     ) -> dict:
-        """Show the last lines of a synced run's log, optionally filtered by text."""
+        """Show the last lines of a synced run's log.
+
+        Use this for output the other tools do not cover. For metrics or tracebacks, get_metrics and
+        get_errors are shorter. Returns the lines and how many matched in total.
+        """
         ref, version = resolve_synced(notebook, version)
         lines = split_log(runs.get_log(ref, version) or "")
         if contains:

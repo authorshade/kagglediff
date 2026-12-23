@@ -40,13 +40,13 @@ With `use="mean"` the result also has a `significant` field, which tells whether
 ## Tools
 
 - `list_notebooks`: your notebooks, most recently run first
-- `run_status`: whether a version is queued, running, complete or failed
+- `get_status`: whether a version is queued, running, complete or failed
 - `sync_run`: downloads a version's log and saves its metrics and errors locally
 - `list_runs`: runs that have already been synced
-- `run_metrics`: final, best and mean value of each metric
+- `get_metrics`: final, best and mean value of each metric
 - `compare_runs`: compares two versions, or two different notebooks, metric by metric
 - `diff_code`: shows which code lines changed between two versions or notebooks
-- `run_errors`: tracebacks and error lines from a run
+- `get_errors`: tracebacks and error lines from a run
 - `read_log`: the end of a run's log, optionally filtered by text
 
 Notebooks can be given as `owner/notebook-slug` or as a kaggle.com link. If no version is given, the latest one is used.

@@ -75,16 +75,18 @@ async def test_tools_are_listed_and_annotated(server):
         tools = {t.name: t for t in (await client.list_tools()).tools}
     assert set(tools) == {
         "list_notebooks",
-        "run_status",
+        "get_status",
         "sync_run",
         "list_runs",
-        "run_metrics",
+        "get_metrics",
         "compare_runs",
         "diff_code",
-        "run_errors",
+        "get_errors",
         "read_log",
     }
-    assert all(t.annotations.read_only_hint for t in tools.values())
+    assert [name for name, t in tools.items() if not t.annotations.read_only_hint] == ["sync_run"]
+    for tool in tools.values():
+        assert all("description" in p for p in tool.input_schema["properties"].values()), tool.name
 
 
 async def test_sync_defaults_to_current_version(server):
@@ -136,7 +138,7 @@ async def test_metrics_file_takes_precedence(server, fake_kaggle):
 
 async def test_errors_and_log_of_failed_run(server):
     await call(server, "sync_run", notebook=NB, version=3)
-    errors = data(await call(server, "run_errors", notebook=NB))
+    errors = data(await call(server, "get_errors", notebook=NB))
     assert errors["failure_message"] == "Notebook exited with code 1"
     assert errors["errors"][0].endswith("CUDA out of memory.")
 
@@ -145,7 +147,7 @@ async def test_errors_and_log_of_failed_run(server):
 
 
 async def test_unsynced_run_gives_helpful_error(server):
-    result = await call(server, "run_metrics", notebook=NB, version=1)
+    result = await call(server, "get_metrics", notebook=NB, version=1)
     assert result.is_error
     assert "sync_run" in result.content[0].text
 
