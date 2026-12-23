@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 
 _NUMBER = r"-?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?"
 # Skip numbers followed by a unit (1.5s), a range (0.50:0.95), a fraction (50/664),
-# a percent sign, a thousands separator (45,676,595) or a memory size (14.7 GB).
-_VALUE_END = r"(?![\w.:/%]|,\d|\s?[KMGT]i?B\b)"
+# a percent sign, a thousands separator (45,676,595), a memory size (14.7 GB) or a time (5.9 s).
+_VALUE_END = r"(?![\w./%]|:\d|,\d|\s?(?:[KMGT]i?B|ms|s|sec|min)\b)"
 _KEY = r"[A-Za-z][A-Za-z0-9_./-]{0,63}"
 
 _SEPARATED_PAIR_RE = re.compile(rf"(?<![\w./-])({_KEY})\s*[:=]\s*({_NUMBER}){_VALUE_END}")
@@ -21,9 +21,13 @@ _NESTED_PAIR_RE = re.compile(rf"({_KEY})(\s*[:=]?\s*{_NUMBER})\s*\(\s*({_KEY})\s
 # "Valid Loss: 0.6" -> "Valid_Loss: 0.6" and "valid_1's auc: 0.9" -> "valid_1_auc: 0.9",
 # otherwise the train and validation values on a line would share a name.
 _SPLIT_NAME_RE = re.compile(
-    rf"\b((?:train|val|test)\w*)(?:'s)?[ \t]+([A-Za-z]\w*)(?=\s*[:=]?\s*{_NUMBER})", re.IGNORECASE
+    rf"(?<![A-Za-z_])((?:train|val|test)\w*)(?:'s)?((?:[ \t]+[A-Za-z][\w-]*){{1,3}})(?=\s*[:=]?\s*{_NUMBER})",
+    re.IGNORECASE,
 )
 _DICT_RE = re.compile(r"(\{.*\})\s*$")
+# "Epoch 1/5 - loss: 0.5", "Epoch: [1][20/366] Loss: 0.5"
+_EPOCH_RE = re.compile(r"\bepoch\s*[:=]?\s*\[?(\d+)(?!\.?\d)", re.IGNORECASE)
+_OTHER_EPOCH_RE = re.compile(r"\b(?:best|total|max)[ _]epoch", re.IGNORECASE)
 _EPOCH_HEADER_RE = re.compile(r"^\s*epoch\s+(\d+)\s*(?:/\s*\d+)?\s*$", re.IGNORECASE)
 _COCO_TYPE_RE = re.compile(r"Evaluate annotation type \*(\w+)\*")
 _COCO_RE = re.compile(
@@ -32,7 +36,9 @@ _COCO_RE = re.compile(
 )
 _NOISE_RE = re.compile(
     r"warning|deprecat|^\s*\d+\.\d+s - |^\s*\[NbConvertApp\]"
-    r"|^\d{4}-\d\d-\d\d [\d:.]+: [IWEF] |memoryClockRate"  # TensorFlow start-up messages
+    r"|^\d{4}-\d\d-\d\d [\d:.]+: [IWEF] |memoryClockRate|coreClock"  # TensorFlow start-up messages
+    r"|^\[LightGBM\] \[Info\]|^CPU times:|^Wall time:|engine/trainer:"
+    r"|^\s*\(\w+\): \w+\("  # layer of a printed PyTorch model
     r"|^\s*-+> \d+ ",  # source line in an IPython traceback
     re.IGNORECASE,
 )
@@ -42,12 +48,14 @@ _STEP_KEYS = ("epoch", "ep", "step", "iter", "iteration", "global_step")
 _IGNORED_KEYS = {
     "http", "https", "line", "pid", "port", "seed", "version", "id", "t",
     "cuda", "gpu", "gpus", "device", "epochs", "steps",
+    "fold", "random_state", "n-1", "now",
     "and", "or", "with", "of", "in", "to", "for", "from", "at", "on", "by", "is",
 }  # fmt: skip
 # Source locations such as cuda_fft.cc:485
 _SOURCE_FILE_RE = re.compile(r"\.(?:py|cc|cpp|cu|c|h|hpp)$")
-# XGBoost and CatBoost style lines: "[100]  validation_0-auc:0.72"
-_BRACKET_STEP_RE = re.compile(r"^\s*\[(\d+)\]\s")
+# Boosting rounds: "[100]  validation_0-auc:0.72" (XGBoost, LightGBM) and "100:  learn: 0.34" (CatBoost)
+_ROUND_RE = re.compile(r"^\s*(?:\[(\d+)\]|(\d+):)\s")
+_DICT_KEY_RE = re.compile(r"[A-Za-z][\w./@ -]{0,63}", re.ASCII)
 # "name value" pairs only count when a line has at least two of them,
 # so a line like "Writing 257526 bytes" is not read as a metric.
 _MIN_SPACED_PAIRS = 2
@@ -140,14 +148,21 @@ def extract_metrics(lines: list[str]) -> list[MetricPoint]:
         if _NOISE_RE.search(line):
             continue
 
+        # "best epoch: 7" is not the epoch the line was logged at.
+        other_epoch = _OTHER_EPOCH_RE.search(line)
+        epoch = _EPOCH_RE.search(line)
+        if epoch and not other_epoch:
+            current_step = int(epoch.group(1))
+
         pairs = _parse_dict(line) or _parse_pairs(line)
         if not pairs:
             continue
         step_key = next((k for k in pairs if k.lower() in _STEP_KEYS), None)
         if step_key is not None:
-            current_step = int(pairs.pop(step_key))
-        bracket_step = _BRACKET_STEP_RE.match(line)
-        step = int(bracket_step.group(1)) if bracket_step else current_step
+            value = int(pairs.pop(step_key))
+            current_step = current_step if other_epoch else value
+        boosting_round = _ROUND_RE.match(line)
+        step = int(boosting_round[1] or boosting_round[2]) if boosting_round else current_step
         points.extend(MetricPoint(name, value, step) for name, value in pairs.items())
     return points
 
@@ -215,7 +230,7 @@ def metrics_from_json(payload: str) -> list[MetricPoint]:
 
 def _parse_pairs(line: str) -> dict[str, float]:
     line = _NESTED_PAIR_RE.sub(lambda m: f"{m[1]}{m[2]} {m[1]}_{m[3]} {m[4]}", line)
-    line = _SPLIT_NAME_RE.sub(r"\1_\2", line)
+    line = _SPLIT_NAME_RE.sub(lambda m: f" {m[1]}_{'_'.join(m[2].split())}", line)
     pairs: dict[str, float] = {}
     _collect(_SEPARATED_PAIR_RE.findall(line), pairs)
 
@@ -237,7 +252,11 @@ def _parse_dict(line: str) -> dict[str, float]:
         return {}
     if not isinstance(data, dict):
         return {}
-    return {str(k): float(v) for k, v in data.items() if isinstance(k, str) and _is_number(v)}
+    return {
+        k: float(v)
+        for k, v in data.items()
+        if isinstance(k, str) and _DICT_KEY_RE.fullmatch(k) and _is_number(v)
+    }
 
 
 def _collect(found: list[tuple[str, str]], into: dict[str, float]) -> None:

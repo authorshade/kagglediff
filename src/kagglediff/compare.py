@@ -17,8 +17,12 @@ _LOWER_TOKENS = ("loss", "error", "err", "mae", "mse", "rmse", "perplexity", "pp
 _HIGHER_TOKENS = (
     "acc", "ap", "map", "ar", "auc", "f1", "dice", "iou",
     "pq", "precision", "recall", "r2", "score",
+    "jaccard", "kappa", "qwk", "corr", "mcc", "bleu", "rouge", "psnr", "ssim",
 )  # fmt: skip
-_INFO_NAMES = {"lr", "learning_rate", "momentum", "weight_decay", "wd", "batch_size", "bs", "grad_norm"}
+_INFO_NAMES = {
+    "lr", "learning_rate", "momentum", "weight_decay", "wd", "batch_size", "bs", "accumulate",
+    "grad", "grad_norm", "gpu_mem", "gpu_memory",
+}  # fmt: skip
 _TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
 _MIN_POINTS_FOR_TREND = 6
 _MIN_SEEDS = 3
@@ -140,7 +144,7 @@ def summarise(points: list[MetricPoint]) -> dict[str, MetricSummary]:
 
     summaries: dict[str, MetricSummary] = {}
     for name, history in grouped.items():
-        direction = direction_from_name(name) or direction_from_trend(history) or "higher"
+        direction = direction_from_name(name) or direction_from_trend(history) or "info"
         values = [p.value for p in history]
         if direction == "lower":
             best = min(history, key=lambda p: p.value)

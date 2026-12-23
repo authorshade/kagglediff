@@ -16,6 +16,8 @@ def test_direction_from_name():
     assert direction_from_name("segm/AP50") == "higher"
     assert direction_from_name("mPQ") == "higher"
     assert direction_from_name("lr") == "info"
+    assert direction_from_name("gpu_mem") == "info"
+    assert direction_from_name("val_kappa") == "higher"
     assert direction_from_name("val") is None
     assert direction_from_name("mask") is None
 
@@ -126,3 +128,8 @@ def test_store_round_trip_and_replace(store):
     assert store.get_log("me/nb", 1) == "log v1b"
     assert [p.value for p in store.get_metrics("me/nb", 1)] == [0.3]
     assert store.get_run("me/nb", 3) is None
+
+
+def test_metrics_without_a_known_direction_are_not_judged():
+    diff = compare(summarise(points("patience", 5)), summarise(points("patience", 10)))[0]
+    assert (diff.delta, diff.verdict) == (5, "info")

@@ -161,6 +161,10 @@ def test_real_pannuke_log_excerpt():
         "2019-06-16 02:14:55.138271: I tensorflow/core/platform/cpu.cc:94] CPU Frequency: 2200000000 Hz",
         "name: Tesla P100-PCIE-16GB major: 6 minor: 0 memoryClockRate(GHz): 1.3285",
         "---> 14 lr = 0.01",
+        "[LightGBM] [Info] Number of data: 159999, number of used features: 2",
+        "CPU times: user 3.07 s, sys: 5.97 s, total: 9.04 s",
+        "  (conv_dw): Conv2d(32, 32, kernel_size=(3, 3), groups=32, bias=False)",
+        "Starting fold: 0",
     ],
 )
 def test_lines_from_public_notebooks_without_metrics(line):
@@ -200,3 +204,24 @@ def test_code_in_tracebacks_is_not_read():
         "loss: 0.5",
     ]
     assert [p.name for p in extract_metrics(lines)] == ["loss"]
+
+
+@pytest.mark.parametrize(
+    ("line", "name", "value", "step"),
+    [
+        ("Epoch 2/5 - Train loss: 1.55, Validation loss: 0.41", "Validation_loss", 0.41, 2),
+        ("Epoch 1/5Valid Dice: 0.7509 | Valid Jaccard: 0.7166", "Valid_Dice", 0.7509, 1),
+        ("Epoch: [3][20/366] Elapsed 0m 39s Loss: 0.3457(1.3300) LR: 0.00001999", "Loss", 0.3457, 3),
+        ("epoch 9 loss: 0.3250: 100%|####| 134/134 [01:15<00:00,  1.77it/s]", "loss", 0.325, 9),
+        ("Val loss avg: 0.0153, score: 0.8161", "Val_loss_avg", 0.0153, 0),
+        ("100:\tlearn: 0.3425\ttest: 0.3435\tbest: 0.3435 (0)", "test", 0.3435, 100),
+    ],
+)
+def test_step_and_name_in_common_formats(line, name, value, step):
+    points = {p.name: p for p in extract_metrics([line])}
+    assert (points[name].value, points[name].step) == (value, step)
+
+
+def test_best_epoch_does_not_change_the_step():
+    points = extract_metrics(["epoch 5 loss: 0.2", "best epoch: 3", "AP: 0.4"])
+    assert [p.step for p in points if p.name == "AP"] == [5]

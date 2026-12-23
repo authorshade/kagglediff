@@ -75,7 +75,7 @@ import json
 json.dump({"test_dice": 0.812, "val_loss": [0.61, 0.52, 0.47]}, open("metrics.json", "w"))
 ```
 
-Whether lower or higher is better is decided from the metric name (loss, error, mse / accuracy, AP, dice, PQ). For other names it is guessed from how the value changed during training. Learning rate and similar settings are shown but not judged.
+Whether lower or higher is better is decided from the metric name (loss, error, mse / accuracy, AP, dice, PQ). For other names it is guessed from how the value changed during training. If that is not possible, the difference is shown but not judged. The same goes for learning rate and similar settings.
 
 Losses are only judged between versions of the same notebook. Two notebooks may use different loss functions (binary cross-entropy and softmax cross-entropy, for example), so their losses are marked `not_comparable`.
 

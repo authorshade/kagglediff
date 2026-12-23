@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3 - 2026-12-23
+
+- Epoch numbers are read from more formats ("Epoch 1/5 - ...", "Epoch: [1][20/366] ...")
+- Values logged many times in one epoch are no longer mistaken for seeds when the epoch was not recognised
+- Metrics with an unknown direction are shown but not judged
+- CatBoost rounds are used as steps
+- Less noise from LightGBM, timing and model printouts
+
 ## 0.2.2 - 2026-12-23
 
 - Added a changelog, linked from the PyPI page
