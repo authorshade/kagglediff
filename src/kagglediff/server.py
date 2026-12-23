@@ -165,7 +165,9 @@ def create_server(client: KaggleClient | None = None, store: RunStore | None = N
 
         Without version numbers, the two latest synced versions are compared.
         Use other_notebook to compare with a different notebook.
-        use can be "final", "best" or "mean". For multi-seed notebooks, "mean" gives the seed average.
+        use can be "final", "best" or "mean". For multi-seed notebooks, "mean" gives the seed average,
+        and significant shows whether the difference is larger than the seed noise (Welch's t-test, 95%).
+        It is null when there are fewer than three seeds.
         """
         ref_a = normalise_ref(notebook)
         ref_b = normalise_ref(other_notebook) if other_notebook else ref_a

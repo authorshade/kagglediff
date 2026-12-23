@@ -43,6 +43,37 @@ def test_seed_mean_and_info_metrics():
     assert {d.name: d.verdict for d in diffs} == {"AP": "improved", "lr": "info"}
 
 
+def seeds(name, *values, step=44):
+    return summarise([MetricPoint(name, v, step) for v in values])
+
+
+def test_significance_of_seed_means():
+    a = seeds("AP", 0.354, 0.356, 0.360)
+    assert compare(a, seeds("AP", 0.294, 0.296, 0.299), use="mean")[0].significant is True
+    assert compare(a, seeds("AP", 0.350, 0.357, 0.361), use="mean")[0].significant is False
+
+
+def test_significance_matches_t_table():
+    # Equal variances and n=3 give df=4 and a standard error of sqrt(2/3), so the limit is 2.267.
+    a = seeds("AP", 1.0, 2.0, 3.0)
+    assert compare(a, seeds("AP", 3.25, 4.25, 5.25), use="mean")[0].significant is False
+    assert compare(a, seeds("AP", 3.28, 4.28, 5.28), use="mean")[0].significant is True
+
+
+def test_significance_is_null_when_it_cannot_be_tested():
+    a = seeds("AP", 0.354, 0.356, 0.360)
+    b = seeds("AP", 0.294, 0.296, 0.299)
+    assert compare(a, b, use="final")[0].significant is None
+    assert compare(a, seeds("AP", 0.294, 0.296), use="mean")[0].significant is None
+    assert compare(seeds("AP", 0.3, 0.3, 0.3), seeds("AP", 0.2, 0.2, 0.2), use="mean")[0].significant is None
+    # A training curve and a log without epochs are not seeds.
+    curve = summarise(points("loss", 0.9, 0.5, 0.4))
+    assert compare(curve, curve, use="mean")[0].significant is None
+    assert (
+        compare(seeds("AP", 1, 2, 3, step=0), seeds("AP", 7, 8, 9, step=0), use="mean")[0].significant is None
+    )
+
+
 def test_summarise_tracks_final_and_best():
     summary = summarise(points("val_loss", 0.9, 0.4, 0.5) + points("acc", 0.6, 0.8, 0.7))
     assert (summary["val_loss"].final, summary["val_loss"].best, summary["val_loss"].best_step) == (

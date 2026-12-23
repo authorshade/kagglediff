@@ -24,6 +24,8 @@ bPQ    0.634 -> 0.582    -8.2%  regressed
 mPQ    0.393 -> 0.376    -4.2%  regressed
 ```
 
+With `use="mean"` and at least three seeds per run, each metric also gets a `significant` field: `true` if the difference is larger than the variation between seeds (Welch's t-test, 95% level) and `false` if not. With fewer seeds it is `null`.
+
 The notebooks were not changed in any way. Every number was read from their training logs.
 
 ## Tools
