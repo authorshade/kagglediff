@@ -22,6 +22,10 @@ dependencies = [
     "six",
 ]
 
+[project.urls]
+Repository = "https://github.com/authorshade/kagglediff"
+Issues = "https://github.com/authorshade/kagglediff/issues"
+
 [project.scripts]
 kagglediff = "kagglediff.server:main"
 

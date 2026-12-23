@@ -6,7 +6,7 @@ kagglediff is an [MCP](https://modelcontextprotocol.io) server. It downloads the
 
 I wrote it while comparing sigmoid and softmax mask heads for Mask R-CNN on the PanNuke dataset. Each notebook trained three seeds, and opening logs one by one to compare versions got tedious quickly.
 
-![Comparing two notebooks from Claude Desktop](docs/demo.gif)
+![Comparing two notebooks from Claude Desktop](https://raw.githubusercontent.com/authorshade/kagglediff/main/docs/demo.gif)
 
 ## Example
 
@@ -71,16 +71,13 @@ Losses are only judged between versions of the same notebook. Two notebooks may 
 
 ## Installation
 
-You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
+You need [uv](https://docs.astral.sh/uv/). Log in to Kaggle once:
 
 ```bash
-git clone https://github.com/authorshade/kagglediff.git
-cd kagglediff
-uv sync
-uv run kaggle auth login
+uvx kaggle auth login
 ```
 
-The last command opens Kaggle in your browser and saves your credentials. Alternatively, set a `KAGGLE_API_TOKEN` environment variable with a token from your Kaggle account settings.
+This opens Kaggle in your browser and saves your credentials. Alternatively, set a `KAGGLE_API_TOKEN` environment variable with a token from your Kaggle account settings.
 
 Then add the server to your MCP client. For Claude Desktop, edit `claude_desktop_config.json`:
 
@@ -88,17 +85,19 @@ Then add the server to your MCP client. For Claude Desktop, edit `claude_desktop
 {
   "mcpServers": {
     "kagglediff": {
-      "command": "uv",
-      "args": ["--directory", "C:\\path\\to\\kagglediff", "run", "kagglediff"]
+      "command": "uvx",
+      "args": ["kagglediff"]
     }
   }
 }
 ```
 
+Restart Claude Desktop afterwards. If it cannot find `uvx`, use the full path to it as the command.
+
 To try the tools by hand without an AI client, use the MCP Inspector:
 
 ```bash
-npx @modelcontextprotocol/inspector uv run kagglediff
+npx @modelcontextprotocol/inspector uvx kagglediff
 ```
 
 Synced runs are stored in `~/.kagglediff/runs.db`. Set `KAGGLEDIFF_HOME` to use a different folder.
@@ -106,6 +105,9 @@ Synced runs are stored in `~/.kagglediff/runs.db`. Set `KAGGLEDIFF_HOME` to use 
 ## Development
 
 ```bash
+git clone https://github.com/authorshade/kagglediff.git
+cd kagglediff
+uv sync
 uv run pytest
 uv run ruff check .
 ```
